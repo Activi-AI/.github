@@ -1,0 +1,49 @@
+name: Template Compliance Check
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  compliance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Required Files
+        run: |
+          echo "🔍 Prüfe Pflicht-Dateien..."
+          MISSING=0
+
+          required_files=(
+            "README.md"
+            "PROJECT_STATE.md"
+            "MASTER_RUNBOOK.md"
+            "PRODUCTION_CHECKLIST.md"
+            "capabilities.yml"
+            "CONTRACTS/api_contract.md"
+            "CONTRACTS/data_contract.md"
+            "ops/POLICY.md"
+            ".gitignore"
+          )
+
+          for file in "${required_files[@]}"; do
+            if [ -f "$file" ]; then
+              echo "✅ $file"
+            else
+              echo "❌ $file FEHLT!"
+              MISSING=$((MISSING + 1))
+            fi
+          done
+
+          if [ $MISSING -gt 0 ]; then
+            echo ""
+            echo "❌ $MISSING Pflicht-Dateien fehlen!"
+            echo "   Bitte vom Template erstellen: https://github.com/Activi-AI/Activi-AI-project-template-"
+            exit 1
+          fi
+
+          echo ""
+          echo "✅ Alle Pflicht-Dateien vorhanden!"

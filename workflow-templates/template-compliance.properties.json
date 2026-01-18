@@ -1,0 +1,6 @@
+{
+  "name": "Template Compliance",
+  "description": "Prüft ob alle Pflicht-Dateien aus dem Activi-AI Template vorhanden sind",
+  "iconName": "octicon shield-check",
+  "categories": ["Compliance", "CI"]
+}

@@ -1,0 +1,79 @@
+name: Org-wide Compliance Scanner
+
+on:
+  schedule:
+    - cron: '0 6 * * *'  # Täglich um 6:00 UTC
+  workflow_dispatch:  # Manuell auslösbar
+
+jobs:
+  scan-all-repos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan All Repos for Compliance
+        env:
+          GH_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+        run: |
+          echo "🔍 Scanne alle Activi-AI Repos..."
+          echo ""
+
+          # Pflicht-Dateien
+          required_files="README.md PROJECT_STATE.md MASTER_RUNBOOK.md PRODUCTION_CHECKLIST.md capabilities.yml"
+
+          # Alle Repos holen
+          repos=$(gh repo list Activi-AI --json name --jq '.[].name')
+
+          non_compliant=""
+
+          for repo in $repos; do
+            # Skip .github und template repos
+            if [[ "$repo" == ".github" ]] || [[ "$repo" == *"template"* ]]; then
+              echo "⏭️ Skip: $repo"
+              continue
+            fi
+
+            echo "📋 Prüfe: $repo"
+            missing=0
+
+            for file in $required_files; do
+              if ! gh api repos/Activi-AI/$repo/contents/$file --silent 2>/dev/null; then
+                missing=$((missing + 1))
+              fi
+            done
+
+            if [ $missing -gt 0 ]; then
+              echo "   ❌ $missing Dateien fehlen"
+              non_compliant="$non_compliant\n- $repo ($missing Dateien fehlen)"
+
+              # Issue erstellen wenn noch nicht vorhanden
+              existing_issue=$(gh issue list --repo Activi-AI/$repo --search "Template Compliance" --json number --jq '.[0].number' 2>/dev/null || echo "")
+
+              if [ -z "$existing_issue" ]; then
+                gh issue create --repo Activi-AI/$repo \
+                  --title "⚠️ Template Compliance: Pflicht-Dateien fehlen" \
+                  --body "Dieses Repo erfüllt nicht die Template-Anforderungen.
+
+**Fehlende Dateien prüfen mit:**
+\`\`\`bash
+./scripts/check_template_compliance.sh
+\`\`\`
+
+**Template:** https://github.com/Activi-AI/Activi-AI-project-template-
+
+Bitte fehlende Dateien ergänzen oder Repo vom Template neu erstellen." \
+                  --label "compliance"
+                echo "   📝 Issue erstellt"
+              fi
+            else
+              echo "   ✅ Compliant"
+            fi
+          done
+
+          echo ""
+          echo "════════════════════════════════"
+          if [ -n "$non_compliant" ]; then
+            echo "❌ Non-compliant Repos:"
+            echo -e "$non_compliant"
+            exit 1
+          else
+            echo "✅ Alle Repos sind compliant!"
+          fi

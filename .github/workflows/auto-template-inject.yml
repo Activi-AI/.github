@@ -1,0 +1,101 @@
+name: Auto Template Inject
+
+on:
+  # Wird manuell oder via API aufgerufen wenn neues Repo erstellt wird
+  repository_dispatch:
+    types: [new-repo-created]
+  workflow_dispatch:
+    inputs:
+      repo_name:
+        description: 'Name des zu prüfenden Repos'
+        required: true
+
+jobs:
+  inject-template:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get Repo Name
+        id: repo
+        run: |
+          if [ "${{ github.event_name }}" == "repository_dispatch" ]; then
+            echo "name=${{ github.event.client_payload.repo_name }}" >> $GITHUB_OUTPUT
+          else
+            echo "name=${{ github.event.inputs.repo_name }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Clone Template
+        env:
+          GH_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+        run: |
+          gh repo clone Activi-AI/Activi-AI-project-template- template-source
+
+      - name: Clone Target Repo
+        env:
+          GH_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+        run: |
+          gh repo clone Activi-AI/${{ steps.repo.outputs.name }} target-repo
+
+      - name: Check and Copy Missing Files
+        run: |
+          cd target-repo
+
+          # Pflicht-Dateien
+          files=(
+            "README.md"
+            "PROJECT_STATE.md"
+            "MASTER_RUNBOOK.md"
+            "PRODUCTION_CHECKLIST.md"
+            "capabilities.yml"
+            "CONTRACTS/api_contract.md"
+            "CONTRACTS/data_contract.md"
+            "ops/POLICY.md"
+            ".gitignore"
+            ".env.example"
+          )
+
+          copied=0
+
+          for file in "${files[@]}"; do
+            if [ ! -f "$file" ]; then
+              dir=$(dirname "$file")
+              if [ "$dir" != "." ]; then
+                mkdir -p "$dir"
+              fi
+
+              if [ -f "../template-source/$file" ]; then
+                cp "../template-source/$file" "$file"
+                echo "✅ Kopiert: $file"
+                copied=$((copied + 1))
+              fi
+            fi
+          done
+
+          # Auch wichtige Ordner kopieren wenn leer
+          for dir in PROMPTS docs ops scripts agents eval schemas; do
+            if [ ! -d "$dir" ] && [ -d "../template-source/$dir" ]; then
+              cp -r "../template-source/$dir" .
+              echo "✅ Ordner kopiert: $dir/"
+              copied=$((copied + 1))
+            fi
+          done
+
+          echo ""
+          echo "Kopiert: $copied Dateien/Ordner"
+          echo "copied=$copied" >> $GITHUB_ENV
+
+      - name: Commit and Push
+        if: env.copied > 0
+        env:
+          GH_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+        run: |
+          cd target-repo
+          git config user.name "Activi-AI Bot"
+          git config user.email "bot@activi.ai"
+          git add .
+          git commit -m "chore: auto-inject template files
+
+          Automatisch hinzugefügt vom Activi-AI Template Bot.
+          Template: https://github.com/Activi-AI/Activi-AI-project-template-"
+          git push
+
+          echo "✅ Template-Dateien wurden automatisch hinzugefügt!"
